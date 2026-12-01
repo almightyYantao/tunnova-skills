@@ -20,6 +20,7 @@ plugins/<id>/
   uci/tnp_<id>          可选：默认配置，安装时 /etc/config/tnp_<id> 不存在才拷
   migrate               可选：覆盖安装（升级插件）后执行一次，参数是旧版本号
   bin/x86_64/…  bin/aarch64/…   可选：二进制，安装时链接成 bin/current
+  cgi/…                 可选：插件自己起 uhttpd 实例时的 CGI 目录（docroot 指向它；ucode 脚本要有执行权限）。示例：plugins/mcp/
 ```
 
 设备上解包到 `/etc/tunnova/plugins/<id>/`，前端经软链 `/www/tunnova/plugins/<id>` → `ui/` 访问。
@@ -69,6 +70,8 @@ plugins/<id>/
 - **插件程序的出站要走分流**（本机程序走 output，默认不经过分流）：给出站 socket 设 SO_MARK 请求标记——`0x2000` = 按分流规则，`0x2001`–`0x20ff` = 指定出口（写 `/etc/tunnova/route.local.d/<id>`，每行「标记 出口 id」，改了执行 `/usr/libexec/tunnova-route apply`）；解析要走本机 dnsmasq（127.0.0.1），否则域名规则不生效；停用 / 卸载时删掉这个文件再 apply。老版本分流不支持时等于直连，用 `grep -q route.local.d /usr/libexec/tunnova-route` 判断。详见 `docs/plugin-architecture.md` 5.7，示例 `plugins/singbox/`。
 - **要下载的大二进制**（内核等，几十 MB）不放插件包、不放 `plugin-data`（都会进配置备份和刷固件的保留包；x86 上保留包超过引导分区剩余的约 23MB，整份配置都会丢）：放 **`/opt/tnp/<id>/`**（固件 v1.3.13 起：N1 上指向数据分区，刷固件后还在；x86 刷固件后没了；都不进备份；卸载时固件删）。老固件上自己 `mkdir -p`。`init` 发现缺了就后台准备：先把旧位置（如 `/opt/<id>`）的挪过来；下载走隧道出口的先等出口在线（最多约 3 分钟）；失败退避重试（30 秒起、最长 10 分钟）直到成功或停用；curl 加 `--connect-timeout 20 --speed-limit 1024 --speed-time 60`；进度 / 原因写 `/tmp/<id>.state` 给页面显示。下载源优先插件源镜像（`plugins/<id>/mirror.sh` 在发布插件时同步，带 SHA256SUMS）。详见 `docs/plugin-architecture.md` 5.4「插件下载的大文件」，参考 `plugins/tunnovavpn/backend`。
 - **页面调用 30 秒就被掐断**（`rpcd -t 30`，进程被杀）：页面上的下载 / 长任务只启动后台、抽屉轮询日志。起后台必须写成 `( exec </dev/null >日志 2>&1; setsid 命令 & )`——直接 `setsid 命令 </dev/null >日志 2>&1 &` 会让这次调用一直等后台跑完（N1 实测）。
+
+- **ucode 脚本**（固件自带 ucode + fs / uci / ubus 模块，fw4 依赖它）：正则是 POSIX ERE，不支持非捕获组 `(?:…)`（`\s`、`\b` 可以用），分组编号按全部括号算；逐行处理大日志很慢（两万行 7–12 秒），过滤交给 grep -F / awk 管道。示例 plugins/mcp/cgi/cgi-bin/mcp。
 
 ## 4. 前端（ui/src/index.jsx）
 
